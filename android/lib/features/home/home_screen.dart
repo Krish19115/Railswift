@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/health_status.dart';
 import '../../core/models/rail_models.dart';
@@ -231,7 +231,14 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       TextField(
         controller: controller,
-        onChanged: (value) { if (source) _from = null; else _to = null; _suggest(value, source); },
+        onChanged: (value) {
+          if (source) {
+            _from = null;
+          } else {
+            _to = null;
+          }
+          _suggest(value, source);
+        },
         decoration: InputDecoration(labelText: label, hintText: 'City or station', prefixIcon: Icon(source ? Icons.trip_origin : Icons.place_outlined), suffixIcon: selected == null ? null : const Icon(Icons.check_circle, color: Colors.green)),
       ),
       if (options.isNotEmpty && selected == null)

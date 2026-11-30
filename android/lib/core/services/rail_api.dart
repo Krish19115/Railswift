@@ -76,7 +76,9 @@ class RailApi {
   Future<void> _saveTokens(Map<String, dynamic> tokens) async {
     _access = tokens['access'] as String?;
     _refresh = tokens['refresh'] as String? ?? _refresh;
-    if (_access == null || _refresh == null) throw Exception('The API did not return a valid session.');
+    if (_access == null || _refresh == null) {
+      throw Exception('The API did not return a valid session.');
+    }
     await _storage.write(key: 'access', value: _access);
     await _storage.write(key: 'refresh', value: _refresh);
   }
@@ -104,8 +106,9 @@ class RailApi {
       try { payload = jsonDecode(response.body); } catch (_) {}
       var message = 'Request failed (${response.statusCode}).';
       if (payload is Map<String, dynamic>) {
-        if (payload['detail'] is String) message = payload['detail'] as String;
-        else if (payload.isNotEmpty) {
+        if (payload['detail'] is String) {
+          message = payload['detail'] as String;
+        } else if (payload.isNotEmpty) {
           final first = payload.values.first;
           message = first is List && first.isNotEmpty ? first.first.toString() : first.toString();
         }
