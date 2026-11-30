@@ -60,14 +60,13 @@ The web client reads `VITE_API_BASE_URL` from the root `.env`; it defaults to `h
 
 ### Start the Android client
 
-After installing Flutter and Android tooling:
+Build a release APK with the project-local Flutter, Java, and Android SDK setup:
 
 ```powershell
-cd android
-flutter create . --project-name railswift --platforms android
-flutter pub get
-flutter run
+.\scripts\build-android.ps1
 ```
+
+The APK is written to `android/build/app/outputs/flutter-apk/app-release.apk`. Use `-Offline` to resolve Flutter packages from the local cache. To run a development build with a separately installed Flutter SDK, run `flutter pub get` and `flutter run` from `android/`.
 
 The Android client defaults to `http://10.0.2.2:8000/api/v1` for the Android emulator. For a physical device, pass your development machine's LAN address with `--dart-define=API_BASE_URL=http://<host-ip>:8000/api/v1`.
 
