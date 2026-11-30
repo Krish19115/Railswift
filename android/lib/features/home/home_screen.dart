@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/health_status.dart';
-import '../../core/services/health_service.dart';
+import '../../core/models/rail_models.dart';
+import '../../core/services/rail_api.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -11,124 +12,316 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _healthService = HealthService();
-  late final Future<HealthStatus> _health = _healthService.fetch();
+  final _api = RailApi();
+  final _fromController = TextEditingController();
+  final _toController = TextEditingController();
+  DateTime _date = DateTime.now();
+  Station? _from;
+  Station? _to;
+  int _tab = 0;
+  bool _loading = true;
+  bool _searching = false;
+  bool _signedIn = false;
+  String? _error;
+  String? _notice;
+  String _username = '';
+  List<Station> _fromOptions = [];
+  List<Station> _toOptions = [];
+  List<TrainMatch> _results = [];
+  List<SavedJourney> _saved = [];
+  HealthStatus? _health;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialize();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await _api.restoreSession();
+      _signedIn = _api.isSignedIn;
+      final healthJson = await _api.health();
+      _health = HealthStatus.fromJson(healthJson);
+      if (_signedIn) await _loadAccount();
+    } catch (_) {
+      _health = null;
+      _signedIn = _api.isSignedIn;
+      if (_signedIn) await _loadAccount();
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _loadAccount() async {
+    try {
+      final profile = await _api.request('GET', '/auth/profile/') as Map<String, dynamic>;
+      _username = profile['username'] as String? ?? '';
+      _saved = await _api.savedJourneys();
+    } catch (error) {
+      _error = _message(error);
+    }
+  }
 
   @override
   void dispose() {
-    _healthService.close();
+    _api.close();
+    _fromController.dispose();
+    _toController.dispose();
     super.dispose();
   }
 
+  String get _dateText => '${_date.year.toString().padLeft(4, '0')}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
+
+  String _message(Object error) => error.toString().replaceFirst('Exception: ', '');
+
+  Future<void> _suggest(String query, bool source) async {
+    if (query.trim().length < 2) {
+      setState(() => source ? _fromOptions = [] : _toOptions = []);
+      return;
+    }
+    try {
+      final options = await _api.searchStations(query.trim());
+      if (!mounted) return;
+      setState(() => source ? _fromOptions = options : _toOptions = options);
+    } catch (_) {
+      if (mounted) setState(() => source ? _fromOptions = [] : _toOptions = []);
+    }
+  }
+
+  Future<void> _search() async {
+    FocusScope.of(context).unfocus();
+    if (_from == null || _to == null) {
+      setState(() => _error = 'Choose both stations from the suggestions.');
+      return;
+    }
+    if (_from!.code == _to!.code) {
+      setState(() => _error = 'Choose a different destination station.');
+      return;
+    }
+    setState(() { _searching = true; _error = null; _notice = 'Sample timetable data for development; not live railway information.'; });
+    try {
+      final found = await _api.searchTrains(_from!.code, _to!.code, _dateText);
+      if (mounted) setState(() => _results = found);
+    } catch (error) {
+      if (mounted) setState(() { _results = []; _error = _message(error); });
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _saveRoute() async {
+    if (!_signedIn) { await _showAuth(); return; }
+    if (_from == null || _to == null) return;
+    try {
+      await _api.saveJourney(_from!.code, _to!.code, _dateText);
+      await _refreshSaved();
+      if (mounted) _snack('${_from!.code} to ${_to!.code} saved.');
+    } catch (error) {
+      if (mounted) _snack(_message(error));
+    }
+  }
+
+  Future<void> _refreshSaved() async {
+    if (!_signedIn) return;
+    try {
+      final journeys = await _api.savedJourneys();
+      if (mounted) setState(() => _saved = journeys);
+    } catch (error) {
+      if (mounted) _snack(_message(error));
+    }
+  }
+
+  Future<void> _showAuth() async {
+    final result = await showDialog<_AuthResult>(context: context, builder: (_) => const _AuthDialog());
+    if (result == null) return;
+    try {
+      if (result.register) {
+        await _api.register(result.username, result.email, result.password);
+      } else {
+        await _api.signIn(result.email, result.password);
+      }
+      await _loadAccount();
+      if (mounted) setState(() { _signedIn = true; _error = null; });
+    } catch (error) {
+      if (mounted) _snack(_message(error));
+    }
+  }
+
+  Future<void> _signOut() async {
+    await _api.signOut();
+    if (mounted) setState(() { _signedIn = false; _username = ''; _saved = []; });
+  }
+
+  void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF246D53),
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(11),
-                      topRight: Radius.circular(11),
-                      bottomRight: Radius.circular(11),
-                      bottomLeft: Radius.circular(4),
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text('R', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                ),
-                const SizedBox(width: 10),
-                Text('railswift', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                const Spacer(),
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: const Color(0xFFE9F0E9),
-                  child: Text('K', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 58),
-            Text('YOUR JOURNEY, THOUGHTFULLY PLANNED', style: TextStyle(color: colors.primary, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-            const SizedBox(height: 18),
-            Text('A little more certainty\nfor the journey ahead.', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.16, letterSpacing: -1)),
-            const SizedBox(height: 16),
-            Text('Find the right train, understand your options, and feel ready when it is time to book.', style: TextStyle(color: Colors.blueGrey.shade600, height: 1.6)),
-            const SizedBox(height: 22),
-            FilledButton.icon(
-              onPressed: null,
-              icon: const Icon(Icons.north_east, size: 17),
-              label: const Text('Plan a journey'),
-            ),
-            const SizedBox(height: 4),
-            Text('Journey search arrives in the next phase', style: TextStyle(color: Colors.blueGrey.shade400, fontSize: 11)),
-            const SizedBox(height: 34),
-            Container(
-              height: 180,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                gradient: const LinearGradient(colors: [Color(0xFFEFF5E9), Color(0xFFDAE8D4)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-              ),
-              child: Stack(
-                children: [
-                  Positioned(right: 35, top: 28, child: Container(width: 64, height: 64, decoration: const BoxDecoration(color: Color(0xFFE9BA78), shape: BoxShape.circle))),
-                  Positioned(left: 22, top: 67, child: Chip(avatar: const Icon(Icons.route, size: 17), label: const Text('A better way forward'))),
-                  Positioned(left: 28, bottom: 16, child: Text('From here to there', style: TextStyle(color: Colors.green.shade900, fontWeight: FontWeight.w600))),
-                  Positioned(right: 24, bottom: 15, child: Icon(Icons.train, color: colors.primary, size: 35)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            Card(
-              color: Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(17),
-                child: FutureBuilder<HealthStatus>(
-                  future: _health,
-                  builder: (context, snapshot) {
-                    final connected = snapshot.data?.status == 'ok';
-                    final database = snapshot.data?.database == 'ok';
-                    final title = connected ? 'Your RailSwift foundation is ready' : snapshot.connectionState == ConnectionState.waiting ? 'Connecting to RailSwift…' : 'Getting things ready';
-                    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 6),
-                      Text('Journey search and live railway data will arrive in upcoming phases.', style: TextStyle(color: Colors.blueGrey.shade500, fontSize: 12)),
-                      const SizedBox(height: 15),
-                      Wrap(spacing: 16, runSpacing: 8, children: [
-                        _ServiceStatus(label: connected ? 'API online' : 'API starting', online: connected),
-                        _ServiceStatus(label: database ? 'Database online' : 'Database pending', online: database),
-                      ]),
-                    ]);
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text('BOOKING IS ALWAYS COMPLETED BY YOU ON THE OFFICIAL RAILWAY PLATFORM.', style: TextStyle(color: Colors.blueGrey.shade400, fontSize: 9, height: 1.5, letterSpacing: .5)),
-          ],
-        ),
+      appBar: AppBar(
+        title: const Row(children: [
+          _BrandMark(), SizedBox(width: 10), Text('railswift', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -.4)),
+        ]),
+        actions: [
+          if (_signedIn)
+            PopupMenuButton<String>(
+              tooltip: 'Account',
+              onSelected: (value) { if (value == 'signout') _signOut(); },
+              itemBuilder: (_) => [PopupMenuItem(value: 'signout', child: Text('Sign out · $_username'))],
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: CircleAvatar(radius: 17, child: Text(_username.isEmpty ? 'K' : _username[0].toUpperCase())),),
+            )
+          else
+            TextButton(onPressed: _showAuth, child: const Text('Sign in')),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : IndexedStack(index: _tab, children: [_searchPage(), _savedPage()]),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (value) { setState(() => _tab = value); if (value == 1) _refreshSaved(); },
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.search), label: 'Find a train'),
+          NavigationDestination(icon: Icon(Icons.bookmark_outline), label: 'Saved journeys'),
+        ],
       ),
     );
   }
+
+  Widget _searchPage() => ListView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+        children: [
+          Text('YOUR JOURNEY, THOUGHTFULLY PLANNED', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+          const SizedBox(height: 12),
+          Text('A little more certainty\nfor the journey ahead.', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, height: 1.15, letterSpacing: -.8)),
+          const SizedBox(height: 8),
+          Text('Find a train and keep your favourite routes close.', style: TextStyle(color: Colors.blueGrey.shade600, height: 1.5)),
+          const SizedBox(height: 24),
+          _stationField('From', _fromController, _from, _fromOptions, true),
+          const SizedBox(height: 12),
+          _stationField('To', _toController, _to, _toOptions, false),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final picked = await showDatePicker(context: context, initialDate: _date, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+              if (picked != null) setState(() => _date = picked);
+            },
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Align(alignment: Alignment.centerLeft, child: Text('Journey date  ·  $_dateText')),
+            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16), alignment: Alignment.centerLeft),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(onPressed: _searching ? null : _search, icon: const Icon(Icons.search), label: Text(_searching ? 'Searching…' : 'Search trains'), style: FilledButton.styleFrom(padding: const EdgeInsets.all(15))),
+          if (_error != null) ...[const SizedBox(height: 10), Text(_error!, style: const TextStyle(color: Colors.red), key: const Key('search-error'))],
+          if (_health != null) ...[const SizedBox(height: 16), _connectionBanner()],
+          if (_notice != null) ...[
+            const SizedBox(height: 24),
+            Text('${_results.length} ${_results.length == 1 ? 'train' : 'trains'}', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(_notice!, style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12)),
+            const SizedBox(height: 10),
+            if (_results.isEmpty && !_searching) const _EmptyCard(message: 'No sample trains found for this route yet.'),
+            ..._results.map(_trainCard),
+          ],
+          const SizedBox(height: 22),
+          Text('Schedules shown here are sample data. Booking is completed by you on the official railway platform.', style: TextStyle(color: Colors.blueGrey.shade500, fontSize: 11, height: 1.45)),
+        ],
+      );
+
+  Widget _stationField(String label, TextEditingController controller, Station? selected, List<Station> options, bool source) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        controller: controller,
+        onChanged: (value) { if (source) _from = null; else _to = null; _suggest(value, source); },
+        decoration: InputDecoration(labelText: label, hintText: 'City or station', prefixIcon: Icon(source ? Icons.trip_origin : Icons.place_outlined), suffixIcon: selected == null ? null : const Icon(Icons.check_circle, color: Colors.green)),
+      ),
+      if (options.isNotEmpty && selected == null)
+        Card(margin: EdgeInsets.zero, child: Column(children: options.map((station) => ListTile(
+          dense: true,
+          title: Text(station.name),
+          subtitle: Text('${station.city} · ${station.code}'),
+          onTap: () => setState(() {
+            if (source) { _from = station; _fromController.text = '${station.name} (${station.code})'; _fromOptions = []; }
+            else { _to = station; _toController.text = '${station.name} (${station.code})'; _toOptions = []; }
+          }),
+        )).toList())),
+    ]);
+  }
+
+  Widget _trainCard(TrainMatch train) {
+    final alreadySaved = _saved.any((item) => item.source.code == train.fromCode && item.destination.code == train.toCode && item.date == _dateText);
+    final duration = train.durationMinutes == null ? '—' : '${train.durationMinutes! ~/ 60}h ${(train.durationMinutes! % 60).toString().padLeft(2, '0')}m';
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      color: Colors.white,
+      child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.train, color: Color(0xFF246D53)), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(train.name, style: const TextStyle(fontWeight: FontWeight.w700)), Text('${train.number} · ${train.isDemo ? 'Demo timetable' : 'Schedule'}', style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12))])), const Chip(label: Text('SAMPLE DATA', style: TextStyle(fontSize: 9))) ]),
+        const SizedBox(height: 18),
+        Row(children: [Expanded(child: _timeCell(train.departure ?? '—', train.fromCode, false)), Column(children: [Text(duration, style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 11)), const SizedBox(width: 70, child: Divider())]), Expanded(child: _timeCell(train.arrival ?? '—', train.toCode, true))]),
+        const SizedBox(height: 12),
+        Row(children: [Expanded(child: Text('${train.fromName}  →  ${train.toName}', style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12))), TextButton.icon(onPressed: _saveRoute, icon: Icon(alreadySaved ? Icons.check : Icons.bookmark_add_outlined, size: 17), label: Text(alreadySaved ? 'Saved' : 'Save route'))]),
+      ])),
+    );
+  }
+
+  Widget _timeCell(String time, String code, bool right) => Column(crossAxisAlignment: right ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [Text(time, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)), Text(code, style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12))]);
+
+  Widget _connectionBanner() {
+    final connected = _health?.status == 'ok';
+    return Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: connected ? const Color(0xFFEAF4EC) : const Color(0xFFFFF4E3), borderRadius: BorderRadius.circular(14)), child: Row(children: [Icon(connected ? Icons.check_circle_outline : Icons.info_outline, color: connected ? Colors.green.shade700 : Colors.orange.shade800, size: 19), const SizedBox(width: 8), Expanded(child: Text(connected ? 'RailSwift API and database are ready.' : 'API is reachable; database status needs attention.', style: const TextStyle(fontSize: 12)))]));
+  }
+
+  Widget _savedPage() {
+    if (!_signedIn) return Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.bookmark_border, size: 42, color: Color(0xFF246D53)), const SizedBox(height: 12), Text('Your journeys, all in one place', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 6), Text('Sign in to save a route and find it again when you need it.', textAlign: TextAlign.center, style: TextStyle(color: Colors.blueGrey.shade600)), const SizedBox(height: 18), FilledButton(onPressed: _showAuth, child: const Text('Sign in to save'))])));
+    if (_saved.isEmpty) return const _EmptyCard(message: 'No saved journeys yet. Search for a route and save it for next time.');
+    return RefreshIndicator(onRefresh: _refreshSaved, child: ListView(padding: const EdgeInsets.all(16), children: [Text('Saved journeys', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 14), ..._saved.map((journey) => Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.route)), title: Text(journey.label.isEmpty ? '${journey.source.city} to ${journey.destination.city}' : journey.label), subtitle: Text('${journey.source.code} → ${journey.destination.code}${journey.date == null ? ' · Favourite route' : ' · ${journey.date}'}'), trailing: IconButton(tooltip: 'Remove saved journey', icon: const Icon(Icons.close), onPressed: () async { try { await _api.deleteJourney(journey.id); setState(() => _saved.removeWhere((item) => item.id == journey.id)); } catch (error) { _snack(_message(error)); } })))),]));
+  }
 }
 
-class _ServiceStatus extends StatelessWidget {
-  const _ServiceStatus({required this.label, required this.online});
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
+  @override
+  Widget build(BuildContext context) => Container(width: 32, height: 32, alignment: Alignment.center, decoration: const BoxDecoration(color: Color(0xFF246D53), borderRadius: BorderRadius.only(topLeft: Radius.circular(10), topRight: Radius.circular(10), bottomRight: Radius.circular(10), bottomLeft: Radius.circular(3))), child: const Text('R', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)));
+}
 
-  final String label;
-  final bool online;
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.message});
+  final String message;
+  @override
+  Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: Colors.blueGrey.shade600))));
+}
+
+class _AuthResult {
+  const _AuthResult({required this.email, required this.password, this.username = '', this.register = false});
+  final String email;
+  final String password;
+  final String username;
+  final bool register;
+}
+
+class _AuthDialog extends StatefulWidget {
+  const _AuthDialog();
+  @override
+  State<_AuthDialog> createState() => _AuthDialogState();
+}
+
+class _AuthDialogState extends State<_AuthDialog> {
+  final _form = GlobalKey<FormState>();
+  final _username = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _register = false;
 
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.circle, size: 7, color: online ? const Color(0xFF50A777) : const Color(0xFFD9B076)),
-        const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 11)),
-      ]);
+  void dispose() { _username.dispose(); _email.dispose(); _password.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(_register ? 'Create your account' : 'Welcome back'),
+        content: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_register) TextFormField(controller: _username, decoration: const InputDecoration(labelText: 'Username'), validator: (value) => value == null || value.trim().isEmpty ? 'Enter a username.' : null),
+          TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email'), validator: (value) => value == null || !value.contains('@') ? 'Enter a valid email.' : null),
+          TextFormField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password'), validator: (value) => value == null || value.length < 8 ? 'Use at least 8 characters.' : null),
+        ]))),
+        actions: [TextButton(onPressed: () => setState(() => _register = !_register), child: Text(_register ? 'I have an account' : 'Create account')), FilledButton(onPressed: () { if (_form.currentState?.validate() != true) return; Navigator.pop(context, _AuthResult(email: _email.text.trim(), password: _password.text, username: _username.text.trim(), register: _register)); }, child: Text(_register ? 'Register' : 'Sign in'))],
+      );
 }

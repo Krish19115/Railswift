@@ -73,6 +73,8 @@ The Android client defaults to `http://10.0.2.2:8000/api/v1` for the Android emu
 
 Because local development uses HTTP, after generating the Android platform files, add `android:usesCleartextTraffic="true"` to the `<application>` element in `android/app/src/main/AndroidManifest.xml`. This setting is for local development; use HTTPS and remove the cleartext exception before production.
 
+The Android app supports station lookup, train search, account sign-in and registration, and saved journey management. Access and refresh tokens are stored with Android secure storage. Booking remains on the official railway platform.
+
 ## Project map
 
 ```text
@@ -116,4 +118,4 @@ PNR numbers are encrypted at rest. Before adding trackers, set a generated Ferne
 4. Historical waitlist data and train-wise analytics (import and coverage API implemented)
 5. Confirmation prediction and calibrated model reporting (training and prediction API implemented)
 6. Authorized PNR and chart integration interfaces (secure storage and provider adapter contract implemented; live data depends on an authorized provider)
-7. Web and Android feature parity, push delivery, and operational hardening
+7. Web and Android feature parity, push delivery, and operational hardening (Android search, accounts, and saved journeys implemented; push delivery and remaining operational work pending)
