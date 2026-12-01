@@ -5,8 +5,10 @@ This note describes the shared Django APIs and operational requirements. No live
 ## Phase 3: booking preparation and reminders
 
 - `GET/POST /api/v1/booking-plans/` and standard detail/update/delete actions are scoped to the signed-in user.
+- Web and Android clients can create plans from a selected route, change status, remove cancelled plans, and open the official booking site.
 - `POST /api/v1/booking-plans/{id}/reminders/` accepts `{"remind_at":"<ISO-8601 datetime>"}`.
 - The Celery beat task sends due reminders through Django email and records delivery in `/api/v1/notifications/`.
+- Both clients can schedule email reminders and view recent notification records. Email delivery still depends on the server's configured backend and running worker.
 - Booking remains a handoff to the official railway site. The app never submits a ticket order.
 
 Run the worker and beat scheduler as separate processes. Configure a real email backend for delivery; the local default is Django's console backend.

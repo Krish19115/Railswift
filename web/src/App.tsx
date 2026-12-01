@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import AuthPanel from './AuthPanel'
+import BookingPlanner from './BookingPlanner'
 import {
   apiRequest,
   clearTokens,
@@ -177,7 +178,7 @@ export default function App() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="/" aria-label="RailSwift home"><span className="brand-mark" aria-hidden="true">R</span><span>railswift</span></a>
-        <nav className="topbar-nav"><a href="#search">Find a train</a><a href="#saved">Saved journeys</a></nav>
+        <nav className="topbar-nav"><a href="#search">Find a train</a><a href="#saved">Saved journeys</a><a href="#plans">Plans & reminders</a></nav>
         {signedIn ? <button className="account-chip" type="button" onClick={signOut} title="Sign out"><span>{(profileName || 'K').slice(0, 1).toUpperCase()}</span>{profileName || 'Account'} <small>Sign out</small></button> : <button className="signin-button" type="button" onClick={() => setShowAuth(true)}>Sign in <span aria-hidden="true">↗</span></button>}
       </header>
 
@@ -222,6 +223,8 @@ export default function App() {
         <div className="section-heading"><div><p className="eyebrow">KEEP THE ROUTES YOU LOVE</p><h2 id="saved-title">Saved journeys</h2></div><span className="saved-count">{signedIn ? `${savedJourneys.length} saved` : 'Your personal list'}</span></div>
         {!signedIn ? <div className="saved-empty"><span className="saved-icon">♡</span><div><strong>Your journeys, all in one place</strong><p>Sign in to save a route and find it again when you need it.</p></div><button type="button" onClick={() => setShowAuth(true)}>Sign in to save <span>↗</span></button></div> : savedJourneys.length ? <div className="saved-list">{savedJourneys.map((journey) => <article className="saved-item" key={journey.id}><span className="saved-icon">↗</span><div><strong>{journey.label || `${journey.source_station.city} to ${journey.destination_station.city}`}</strong><p>{journey.source_station.code} → {journey.destination_station.code}{journey.journey_date ? ` · ${journey.journey_date}` : ' · Favourite route'}</p></div><button type="button" className="remove-saved" title="Remove saved journey" onClick={async () => { await apiRequest(`/saved-journeys/${journey.id}/`, { method: 'DELETE' }); setSavedJourneys((items) => items.filter((item) => item.id !== journey.id)) }}>×</button></article>)}</div> : <div className="saved-empty"><span className="saved-icon">♡</span><div><strong>No saved journeys yet</strong><p>Search for a route and save it for next time.</p></div><a href="#search">Find a train <span>↗</span></a></div>}
       </section>
+
+      <BookingPlanner signedIn={signedIn} source={from} destination={to} journeyDate={date} onRequireSignIn={() => setShowAuth(true)} />
 
       <footer className="footer"><span>RAILSWIFT · BUILT FOR THE WAY AHEAD</span><span>Schedules shown here are sample data. Booking is completed by you on the official railway platform.</span></footer>
       {showAuth && <AuthPanel onComplete={authCompleted} onClose={() => setShowAuth(false)} />}

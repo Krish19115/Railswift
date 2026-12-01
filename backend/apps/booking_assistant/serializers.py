@@ -33,7 +33,7 @@ class BookingPlanSerializer(serializers.ModelSerializer):
             "journey_date", "preferred_class", "quota", "booking_opens_at", "status", "reminders",
             "booking_handoff_url", "created_at",
         )
-        read_only_fields = ("id", "status", "created_at")
+        read_only_fields = ("id", "created_at")
 
     def get_booking_handoff_url(self, obj):
         return "https://www.irctc.co.in"

@@ -22,6 +22,40 @@ export type SavedJourney = {
   is_favorite: boolean
 }
 
+export type BookingReminder = {
+  id: number
+  remind_at: string
+  status: 'pending' | 'sent' | 'failed' | 'cancelled'
+  sent_at: string | null
+  created_at: string
+}
+
+export type BookingPlan = {
+  id: number
+  label: string
+  source_station: Station
+  destination_station: Station
+  journey_date: string
+  preferred_class: string
+  quota: string
+  booking_opens_at: string | null
+  status: 'planned' | 'booked' | 'cancelled'
+  reminders: BookingReminder[]
+  booking_handoff_url: string
+  created_at: string
+}
+
+export type NotificationLog = {
+  id: number
+  kind: string
+  channel: 'email' | 'push'
+  title: string
+  message: string
+  status: 'queued' | 'sent' | 'failed'
+  created_at: string
+  sent_at: string | null
+}
+
 export type HealthResponse = {
   status: 'ok' | 'degraded'
   database: 'ok' | 'unavailable'
@@ -99,4 +133,38 @@ export async function createSavedJourney(source: string, destination: string, da
     method: 'POST',
     body: JSON.stringify({ source_code: source, destination_code: destination, journey_date: date }),
   })
+}
+
+export function getBookingPlans() {
+  return apiRequest<BookingPlan[]>('/booking-plans/')
+}
+
+export function createBookingPlan(input: {
+  source_code: string
+  destination_code: string
+  journey_date: string
+  preferred_class: string
+  quota: string
+  label?: string
+}) {
+  return apiRequest<BookingPlan>('/booking-plans/', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export function updateBookingPlan(id: number, status: BookingPlan['status']) {
+  return apiRequest<BookingPlan>(`/booking-plans/${id}/`, { method: 'PATCH', body: JSON.stringify({ status }) })
+}
+
+export function deleteBookingPlan(id: number) {
+  return apiRequest<void>(`/booking-plans/${id}/`, { method: 'DELETE' })
+}
+
+export function createBookingReminder(id: number, remindAt: string) {
+  return apiRequest<BookingReminder>(`/booking-plans/${id}/reminders/`, {
+    method: 'POST',
+    body: JSON.stringify({ remind_at: remindAt }),
+  })
+}
+
+export function getNotifications() {
+  return apiRequest<NotificationLog[]>('/notifications/')
 }

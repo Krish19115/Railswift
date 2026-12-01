@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models/health_status.dart';
 import '../../core/models/rail_models.dart';
@@ -15,6 +16,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _api = RailApi();
   final _fromController = TextEditingController();
   final _toController = TextEditingController();
+  final _planLabelController = TextEditingController();
   DateTime _date = DateTime.now();
   Station? _from;
   Station? _to;
@@ -29,6 +31,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Station> _toOptions = [];
   List<TrainMatch> _results = [];
   List<SavedJourney> _saved = [];
+  List<BookingPlan> _plans = [];
+  List<NotificationLog> _notifications = [];
   HealthStatus? _health;
 
   @override
@@ -57,6 +61,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final profile = await _api.request('GET', '/auth/profile/') as Map<String, dynamic>;
       _username = profile['username'] as String? ?? '';
       _saved = await _api.savedJourneys();
+      _plans = await _api.bookingPlans();
+      _notifications = await _api.notifications();
     } catch (error) {
       _error = _message(error);
     }
@@ -67,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _api.close();
     _fromController.dispose();
     _toController.dispose();
+    _planLabelController.dispose();
     super.dispose();
   }
 
@@ -175,13 +182,14 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : IndexedStack(index: _tab, children: [_searchPage(), _savedPage()]),
+          : IndexedStack(index: _tab, children: [_searchPage(), _savedPage(), _plannerPage()]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (value) { setState(() => _tab = value); if (value == 1) _refreshSaved(); },
+        onDestinationSelected: (value) { setState(() => _tab = value); if (value == 1) _refreshSaved(); if (value == 2) _refreshPlanner(); },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.search), label: 'Find a train'),
           NavigationDestination(icon: Icon(Icons.bookmark_outline), label: 'Saved journeys'),
+          NavigationDestination(icon: Icon(Icons.notifications_active_outlined), label: 'Plan & remind'),
         ],
       ),
     );
@@ -281,6 +289,73 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_signedIn) return Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.bookmark_border, size: 42, color: Color(0xFF246D53)), const SizedBox(height: 12), Text('Your journeys, all in one place', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 6), Text('Sign in to save a route and find it again when you need it.', textAlign: TextAlign.center, style: TextStyle(color: Colors.blueGrey.shade600)), const SizedBox(height: 18), FilledButton(onPressed: _showAuth, child: const Text('Sign in to save'))])));
     if (_saved.isEmpty) return const _EmptyCard(message: 'No saved journeys yet. Search for a route and save it for next time.');
     return RefreshIndicator(onRefresh: _refreshSaved, child: ListView(padding: const EdgeInsets.all(16), children: [Text('Saved journeys', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 14), ..._saved.map((journey) => Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.route)), title: Text(journey.label.isEmpty ? '${journey.source.city} to ${journey.destination.city}' : journey.label), subtitle: Text('${journey.source.code} → ${journey.destination.code}${journey.date == null ? ' · Favourite route' : ' · ${journey.date}'}'), trailing: IconButton(tooltip: 'Remove saved journey', icon: const Icon(Icons.close), onPressed: () async { try { await _api.deleteJourney(journey.id); setState(() => _saved.removeWhere((item) => item.id == journey.id)); } catch (error) { _snack(_message(error)); } })))),]));
+  }
+
+  Future<void> _refreshPlanner() async {
+    if (!_signedIn) return;
+    try {
+      final plans = await _api.bookingPlans();
+      final notifications = await _api.notifications();
+      if (mounted) setState(() { _plans = plans; _notifications = notifications; });
+    } catch (error) { if (mounted) _snack(_message(error)); }
+  }
+
+  Future<void> _createPlan() async {
+    if (!_signedIn) { await _showAuth(); return; }
+    if (_from == null || _to == null) { _snack('Choose your route in Find a train first.'); return; }
+    try {
+      final plan = await _api.createBookingPlan(source: _from!.code, destination: _to!.code, date: _dateText, travelClass: 'SL', quota: 'GN', label: _planLabelController.text.trim());
+      if (mounted) setState(() { _plans = [..._plans, plan]; _planLabelController.clear(); });
+      if (mounted) _snack('Booking plan created.');
+    } catch (error) { if (mounted) _snack(_message(error)); }
+  }
+
+  Future<void> _scheduleReminder(BookingPlan plan) async {
+    final date = await showDatePicker(context: context, initialDate: DateTime.now().add(const Duration(days: 1)), firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 8, minute: 0));
+    if (time == null || !mounted) return;
+    try {
+      final reminder = await _api.createBookingReminder(plan.id, DateTime(date.year, date.month, date.day, time.hour, time.minute));
+      if (mounted) setState(() { _plans = _plans.map((item) => item.id == plan.id ? BookingPlan(id: item.id, label: item.label, source: item.source, destination: item.destination, date: item.date, travelClass: item.travelClass, quota: item.quota, status: item.status, reminders: [...item.reminders, reminder], handoffUrl: item.handoffUrl) : item).toList(); });
+      if (mounted) _snack('Email reminder scheduled.');
+    } catch (error) { if (mounted) _snack(_message(error)); }
+  }
+
+  Future<void> _changePlanStatus(BookingPlan plan, String status) async {
+    try {
+      final updated = await _api.updateBookingPlan(plan.id, status);
+      if (mounted) setState(() => _plans = _plans.map((item) => item.id == plan.id ? updated : item).toList());
+    } catch (error) { if (mounted) _snack(_message(error)); }
+  }
+
+  Future<void> _removePlan(BookingPlan plan) async {
+    try {
+      await _api.deleteBookingPlan(plan.id);
+      if (mounted) setState(() => _plans = _plans.where((item) => item.id != plan.id).toList());
+    } catch (error) { if (mounted) _snack(_message(error)); }
+  }
+
+  Widget _plannerPage() {
+    if (!_signedIn) return Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.notifications_active_outlined, size: 42, color: Color(0xFF246D53)), const SizedBox(height: 12), Text('Plan your booking day', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)), const SizedBox(height: 6), Text('Create a booking plan and schedule email reminders for your journey.', textAlign: TextAlign.center, style: TextStyle(color: Colors.blueGrey.shade600)), const SizedBox(height: 18), FilledButton(onPressed: _showAuth, child: const Text('Sign in to plan'))])));
+    return RefreshIndicator(onRefresh: _refreshPlanner, child: ListView(padding: const EdgeInsets.all(16), children: [
+      Text('Booking plans & reminders', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6), Text(_from != null && _to != null ? '${_from!.code} → ${_to!.code} · $_dateText' : 'Choose a route in Find a train, then save your plan here.', style: TextStyle(color: Colors.blueGrey.shade600)),
+      const SizedBox(height: 14), TextField(controller: _planLabelController, maxLength: 80, decoration: const InputDecoration(labelText: 'Plan name (optional)', hintText: 'Weekend visit')),
+      FilledButton.icon(onPressed: _from != null && _to != null ? _createPlan : null, icon: const Icon(Icons.add), label: const Text('Create booking plan')),
+      const SizedBox(height: 18),
+      if (_plans.isEmpty) const _EmptyCard(message: 'No booking plans yet. Create one after choosing a route.'),
+      ..._plans.map((plan) => Card(margin: const EdgeInsets.only(bottom: 12), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.train, color: Color(0xFF246D53)), const SizedBox(width: 9), Expanded(child: Text(plan.label.isEmpty ? '${plan.source.city} to ${plan.destination.city}' : plan.label, style: const TextStyle(fontWeight: FontWeight.w700))), Chip(label: Text(plan.status.toUpperCase()))]),
+        Text('${plan.source.code} → ${plan.destination.code} · ${plan.date} · ${plan.travelClass} / ${plan.quota}', style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12)),
+        if (plan.reminders.isNotEmpty) ...[const SizedBox(height: 8), ...plan.reminders.map((reminder) => Text('Reminder · ${reminder.remindAt.toLocal()} · ${reminder.status}', style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12)))],
+        Wrap(spacing: 4, children: [TextButton.icon(onPressed: () async { final uri = Uri.parse(plan.handoffUrl); if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) _snack('Could not open the official booking site.'); }, icon: const Icon(Icons.open_in_new, size: 16), label: const Text('Official booking site')), if (plan.status == 'planned') TextButton(onPressed: () => _scheduleReminder(plan), child: const Text('Add reminder')), if (plan.status == 'planned') TextButton(onPressed: () => _changePlanStatus(plan, 'booked'), child: const Text('Mark booked')), if (plan.status == 'planned') TextButton(onPressed: () => _changePlanStatus(plan, 'cancelled'), child: const Text('Cancel')), if (plan.status == 'cancelled') TextButton(onPressed: () => _removePlan(plan), child: const Text('Delete plan'))]),
+      ])))),
+      const SizedBox(height: 10), Text('Recent notifications', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+      if (_notifications.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('No notifications yet. Reminder delivery appears here.')),
+      ..._notifications.take(8).map((item) => ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.notifications_none), title: Text(item.title), subtitle: Text('${item.message}\n${item.createdAt.toLocal()} · ${item.channel} · ${item.status}'))),
+      const SizedBox(height: 16), Text('Booking is completed by you on the official railway platform. Email delivery depends on the server configuration.', style: TextStyle(color: Colors.blueGrey.shade500, fontSize: 11)),
+    ]));
   }
 }
 

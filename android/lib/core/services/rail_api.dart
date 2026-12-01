@@ -64,6 +64,40 @@ class RailApi {
 
   Future<void> deleteJourney(int id) async => request('DELETE', '/saved-journeys/$id/');
 
+  Future<List<BookingPlan>> bookingPlans() async {
+    final payload = await request('GET', '/booking-plans/') as List<dynamic>;
+    return payload.map((item) => BookingPlan.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
+  Future<BookingPlan> createBookingPlan({required String source, required String destination, required String date, required String travelClass, required String quota, String label = ''}) async {
+    final payload = await request('POST', '/booking-plans/', body: {
+      'source_code': source,
+      'destination_code': destination,
+      'journey_date': date,
+      'preferred_class': travelClass,
+      'quota': quota,
+      'label': label,
+    }) as Map<String, dynamic>;
+    return BookingPlan.fromJson(payload);
+  }
+
+  Future<BookingPlan> updateBookingPlan(int id, String status) async {
+    final payload = await request('PATCH', '/booking-plans/$id/', body: {'status': status}) as Map<String, dynamic>;
+    return BookingPlan.fromJson(payload);
+  }
+
+  Future<void> deleteBookingPlan(int id) async => request('DELETE', '/booking-plans/$id/');
+
+  Future<BookingReminder> createBookingReminder(int id, DateTime remindAt) async {
+    final payload = await request('POST', '/booking-plans/$id/reminders/', body: {'remind_at': remindAt.toUtc().toIso8601String()}) as Map<String, dynamic>;
+    return BookingReminder.fromJson(payload);
+  }
+
+  Future<List<NotificationLog>> notifications() async {
+    final payload = await request('GET', '/notifications/') as List<dynamic>;
+    return payload.map((item) => NotificationLog.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
   Future<void> signOut() async {
     if (_access != null && _refresh != null) {
       try { await request('POST', '/auth/logout/', body: {'refresh': _refresh}, retryRefresh: false); } catch (_) {}
