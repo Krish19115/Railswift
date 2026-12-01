@@ -9,6 +9,7 @@ This note describes the shared Django APIs and operational requirements. No live
 - `POST /api/v1/booking-plans/{id}/reminders/` accepts `{"remind_at":"<ISO-8601 datetime>"}`.
 - The Celery beat task sends due reminders through Django email and records delivery in `/api/v1/notifications/`.
 - Both clients can schedule email reminders and view recent notification records. Email delivery still depends on the server's configured backend and running worker.
+- The web client also supports opt-in push subscriptions with `/api/v1/notifications/push-config/` and `/api/v1/notifications/push-subscriptions/`. Subscription secrets are encrypted in the database; configure stable VAPID keys and `WEB_PUSH_ENCRYPTION_KEY` as described in [the web push guide](web-push.md).
 - Booking remains a handoff to the official railway site. The app never submits a ticket order.
 
 Run the worker and beat scheduler as separate processes. Configure a real email backend for delivery; the local default is Django's console backend.

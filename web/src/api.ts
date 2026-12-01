@@ -56,6 +56,9 @@ export type NotificationLog = {
   sent_at: string | null
 }
 
+export type WebPushConfig = { enabled: boolean; public_key: string }
+export type WebPushSubscriptionRecord = { id: number; endpoint_fingerprint: string; created_at: string }
+
 export type HealthResponse = {
   status: 'ok' | 'degraded'
   database: 'ok' | 'unavailable'
@@ -167,4 +170,20 @@ export function createBookingReminder(id: number, remindAt: string) {
 
 export function getNotifications() {
   return apiRequest<NotificationLog[]>('/notifications/')
+}
+
+export function getWebPushConfig() {
+  return apiRequest<WebPushConfig>('/notifications/push-config/')
+}
+
+export function getWebPushSubscriptions() {
+  return apiRequest<WebPushSubscriptionRecord[]>('/notifications/push-subscriptions/')
+}
+
+export function saveWebPushSubscription(subscription: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+  return apiRequest<WebPushSubscriptionRecord>('/notifications/push-subscriptions/', { method: 'POST', body: JSON.stringify(subscription) })
+}
+
+export function deleteWebPushSubscription(id: number) {
+  return apiRequest<void>(`/notifications/push-subscriptions/${id}/`, { method: 'DELETE' })
 }

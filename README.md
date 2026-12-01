@@ -74,6 +74,8 @@ Because local development uses HTTP, after generating the Android platform files
 
 The Android app supports station lookup, train search, account sign-in and registration, saved journeys, booking plans, email reminder scheduling, notification history, and a handoff to the official booking site. Access and refresh tokens are stored with Android secure storage. Booking remains on the official railway platform.
 
+The web client can also register browser push reminders. Follow [the web push setup guide](docs/web-push.md) to generate and configure VAPID and subscription-encryption keys. Browser push requires HTTPS in production; localhost is supported for development.
+
 ## Project map
 
 ```text
@@ -103,7 +105,7 @@ cd backend
 celery -A config beat -l info
 ```
 
-Booking plans and reminders are available at `/api/v1/booking-plans/` in the API, web, and Android clients. Plans can be marked booked or cancelled; reminders use Django's configured email backend. The default prints email contents in the API process console. Configure SMTP before relying on delivery.
+Booking plans and reminders are available at `/api/v1/booking-plans/` in the API, web, and Android clients. Plans can be marked booked or cancelled; reminders use Django's configured email backend and, when enabled, browser push subscriptions. The default prints email contents in the API process console. Configure SMTP before relying on email delivery.
 
 Historical waitlist imports are admin-only at `/api/v1/analytics/waitlist/import/`, or can be loaded from the command line with `python manage.py import_waitlist_csv <path>`. CSVs require the documented headers in [the data notes](docs/phase-3-6.md), and must not contain passenger or booking identifiers. Train a model with `python manage.py train_confirmation_model` after enough representative, deidentified history has been collected. The command requires at least 40 distinct journey groups spanning all supported outcome classes; it reserves the latest journeys for validation and final evaluation. Prediction endpoints return unavailable until a model is trained and registered. Versioned model files are written to the repository's ignored `ml_engine/models/` folder.
 
@@ -117,4 +119,4 @@ PNR numbers are encrypted at rest. Before adding trackers, set a generated Ferne
 4. Historical waitlist data and train-wise analytics (import and coverage API implemented)
 5. Confirmation prediction and calibrated model reporting (training and prediction API implemented)
 6. Authorized PNR and chart integration interfaces (secure storage and provider adapter contract implemented; live data depends on an authorized provider)
-7. Web and Android feature parity, push delivery, and operational hardening (search, accounts, saved journeys, booking plans, email reminders, and notification history available in both clients; push delivery and remaining operational work pending)
+7. Web and Android feature parity, push delivery, and operational hardening (web push subscriptions and reminder delivery implemented; Android push delivery and remaining operational work pending)

@@ -10,6 +10,7 @@ import {
   type NotificationLog,
   type Station,
 } from './api'
+import PushPreferences from './PushPreferences'
 
 function localInputDateTime(date = new Date()) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
@@ -142,6 +143,7 @@ export default function BookingPlanner({
       <div className="notification-panel">
         <div className="section-heading"><div><p className="eyebrow">ACCOUNT ACTIVITY</p><h3>Notifications</h3></div><button type="button" className="text-button" onClick={() => void refresh()}>Refresh</button></div>
         {notifications.length ? <ul className="notification-list">{notifications.map((item) => <li key={item.id}><span className={`notification-dot ${item.status}`} /><div><strong>{item.title}</strong><p>{item.message}</p><small>{displayDate(item.created_at)} · {item.channel} · {item.status}</small></div></li>)}</ul> : <p className="notification-empty">No notifications yet. Reminder delivery will show here.</p>}
+        <PushPreferences />
       </div>
     </>}
     <p className="planning-note">RailSwift prepares your plan and reminder; complete every booking yourself on the official railway platform. Email reminders are sent by the server’s configured email service.</p>
